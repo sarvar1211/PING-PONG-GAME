@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Pong Professional Edition</title>
+    <style>
+        :root { --neon: #0ff; --accent: #f0f; }
+        body { margin: 0; background: #050505; color: white; font-family: 'Segoe UI', Arial, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; touch-action: none; }
+        
+        /* O'yin maydoni */
+        #game-container { position: relative; border: 4px solid var(--neon); box-shadow: 0 0 30px rgba(0, 255, 255, 0.3); }
+        canvas { background: #000; display: block; max-width: 95vw; max-height: 80vh; }
+        
+        /* Menyu va Oynalar */
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10; backdrop-filter: blur(5px); }
+        .hidden { display: none !important; }
+        
+        h1 { font-size: 3.5rem; text-shadow: 0 0 20px var(--neon); margin: 0 0 30px 0; letter-spacing: 5px; }
+        h2 { color: var(--accent); text-transform: uppercase; margin-bottom: 20px; }
+
+        .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        button { background: transparent; border: 2px solid var(--neon); color: var(--neon); padding: 15px 30px; font-size: 1.1rem; cursor: pointer; transition: 0.2s; font-weight: bold; text-transform: uppercase; min-width: 160px; }
+        button:hover { background: var(--neon); color: black; box-shadow: 0 0 20px var(--neon); }
+        .btn-back { border-color: #ff4757; color: #ff4757; margin-top: 20px; grid-column: span 2; }
+
+        /* Ballar */
+        .score-ui { position: absolute; top: 20px; width: 100%; display: flex; justify-content: center; gap: 60px; font-size: 3rem; font-weight: 900; pointer-events: none; text-shadow: 0 0 15px var(--accent); opacity: 0.8; }
+        
+        #click-prompt { position: absolute; top: 65%; left: 50%; transform: translateX(-50%); color: #fff; font-size: 1.2rem; text-transform: uppercase; letter-spacing: 2px; animation: pulse 1s infinite; pointer-events: none; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+        /* O'yin tugash oynasi */
+        #game-over-box { text-align: center; }
+        #winner-text { font-size: 2.5rem; color: var(--neon); margin-bottom: 20px; text-shadow: 0 0 10px var(--neon); }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- Bosh Menyu -->
+        <div id="main-menu" class="overlay">
+            <h1>NEON PONG</h1>
+            <div class="btn-group">
+                <button onclick="showMarra('1P')" style="grid-column: span 2;">1 PLAYER (VS BOT)</button>
+                <button onclick="showMarra('2P')" style="grid-column: span 2;">2 PLAYERS (VS FRIEND)</button>
+            </div>
+        </div>
+
+        <!-- Marra tanlash -->
+        <div id="marra-menu" class="overlay hidden">
+            <h2>MARRANI TANLANG</h2>
+            <div class="btn-group">
+                <button onclick="setLimit(5)">5</button> <button onclick="setLimit(10)">10</button>
+                <button onclick="setLimit(15)">15</button> <button onclick="setLimit(20)">20</button>
+                <button onclick="setLimit(25)">25</button> <button onclick="setLimit(30)">30</button>
+                <button onclick="setLimit(40)">40</button> <button onclick="setLimit(50)">50</button>
+                <button class="btn-back" onclick="backToMain()">ORQAGA</button>
+            </div>
+        </div>
+
+        <!-- Qiyinchilik -->
+        <div id="diff-menu" class="overlay hidden">
+            <h2>QIYINCHILIK DARAFASI</h2>
+            <div class="btn-group">
+                <button onclick="startGame('easy')">EASY</button>
+                <button onclick="startGame('medium')">MEDIUM</button>
+                <button onclick="startGame('hard')">HARD</button>
+                <button onclick="startGame('impossible')">IMPOSSIBLE</button>
+            </div>
+        </div>
+
+        <!-- O'yin tugashi -->
+        <div id="game-over-menu" class="overlay hidden">
+            <div id="game-over-box">
+                <h2 style="font-size: 1rem;">O'YIN YAKUNLANDI</h2>
+                <div id="winner-text">P1 G'OLIB!</div>
+                <button onclick="location.reload()">ASOSIY MENYU</button>
+            </div>
+        </div>
+
+        <div class="score-ui"><span id="s1">0</span><span id="s2">0</span></div>
+        <div id="click-prompt" class="hidden">CLICK TO START</div>
+        <canvas id="pong"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("pong");
+        const ctx = canvas.getContext("2d");
+        const prompt = document.getElementById("click-prompt");
+
+        canvas.width = 800; canvas.height = 500;
+
+        let mode = '1P', difficulty = 'easy', limit = 5;
+        let p1Score = 0, p2Score = 0;
+        let gameRunning = false, waitingForClick = false;
+
+        const ball = { x: 400, y: 250, r: 9, baseSpeed: 5, dx: 5, dy: 5 };
+        const p1 = { x: 10, y: 200, w: 12, h: 90 };
+        const p2 = { x: 778, y: 200, w: 12, h: 90 };
+
+        // Tezlika sozlamalari (Qat'iy)
+        const diffSettings = {
+            'easy': { ballSpeed: 5, botSpeed: 3.5 },
+            'medium': { ballSpeed: 7, botSpeed: 6 },
+            'hard': { ballSpeed: 10, botSpeed: 9 },
+            'impossible': { ballSpeed: 13, botSpeed: 15 }
+        };
+
+        function showMarra(m) { mode = m; hideAll(); document.getElementById("marra-menu").classList.remove("hidden"); }
+        function setLimit(l) { limit = l; hideAll(); if(mode === '1P') document.getElementById("diff-menu").classList.remove("hidden"); else startGame('medium'); }
+        function backToMain() { hideAll(); document.getElementById("main-menu").classList.remove("hidden"); }
+        function hideAll() { document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden')); }
+
+        function startGame(d) {
+            difficulty = d;
+            hideAll();
+            p1Score = 0; p2Score = 0;
+            updateScoreUI();
+            ball.baseSpeed = diffSettings[difficulty].ballSpeed;
+            resetBall();
+            gameRunning = true;
+            requestAnimationFrame(loop);
+        }
+
+        function updateScoreUI() {
+            document.getElementById("s1").innerText = p1Score;
+            document.getElementById("s2").innerText = p2Score;
+        }
+
+        function resetBall() {
+            if (p1Score >= limit || p2Score >= limit) {
+                gameRunning = false;
+                document.getElementById("winner-text").innerText = (p1Score >= limit ? "P1" : "P2") + " G'OLIB!";
+                document.getElementById("game-over-menu").classList.remove("hidden");
+                return;
+            }
+            ball.x = 400; ball.y = 250;
+            ball.dx = (Math.random() > 0.5 ? 1 : -1) * ball.baseSpeed;
+            ball.dy = (Math.random() - 0.5) * ball.baseSpeed * 2;
+            waitingForClick = true;
+            prompt.classList.remove("hidden");
+        }
+
+        // Boshqaruv (Sichqoncha va Touch)
+        const handleInput = (e) => {
+            if(waitingForClick) { waitingForClick = false; prompt.classList.add("hidden"); }
+            let rect = canvas.getBoundingClientRect();
+            let clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            let rootY = (clientY - rect.top) * (canvas.height / rect.height);
+            p1.y = rootY - p1.h/2;
+        };
+        canvas.addEventListener("mousemove", handleInput);
+        canvas.addEventListener("touchmove", (e) => { e.preventDefault(); handleInput(e); }, {passive: false});
+        canvas.addEventListener("mousedown", handleInput);
+
+        // Klaviatura (2P uchun)
+        const keys = {};
+        window.onkeydown = (e) => keys[e.code] = true;
+        window.onkeyup = (e) => keys[e.code] = false;
+
+        function update() {
+            if(!gameRunning || waitingForClick) return;
+
+            // P1 (W/S)
+            if(keys['KeyW']) p1.y -= 8; if(keys['KeyS']) p1.y += 8;
+
+            // P2 (Bot yoki Inson)
+            if(mode === '1P') {
+                let botCenter = p2.y + p2.h/2;
+                let botSpeed = diffSettings[difficulty].botSpeed;
+                if(botCenter < ball.y - 10) p2.y += botSpeed;
+                else if(botCenter > ball.y + 10) p2.y -= botSpeed;
+            } else {
+                if(keys['ArrowUp']) p2.y -= 8; if(keys['ArrowDown']) p2.y += 8;
+            }
+
+            // To'qnashuv va chegaralar
+            [p1, p2].forEach(p => { if(p.y < 0) p.y = 0; if(p.y > canvas.height - p.h) p.y = canvas.height - p.h; });
+
+            ball.x += ball.dx; ball.y += ball.dy;
+            if(ball.y - ball.r < 0 || ball.y + ball.r > canvas.height) ball.dy *= -1;
+
+            let player = (ball.x < 400) ? p1 : p2;
+            if (ball.x + ball.r > player.x && ball.x - ball.r < player.x + player.w &&
+                ball.y > player.y && ball.y < player.y + player.h) {
+                ball.dx *= -1;
+                // To'pni qat'iy tezlikda ushlab turish (tezlashib ketmasligi uchun)
+                let angle = (ball.y - (player.y + player.h/2)) / (player.h/2);
+                ball.dy = angle * ball.baseSpeed;
+            }
+
+            if(ball.x < 0) { p2Score++; updateScoreUI(); resetBall(); }
+            else if(ball.x > canvas.width) { p1Score++; updateScoreUI(); resetBall(); }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Markaziy chiziq
+            ctx.setLineDash([10, 10]); ctx.strokeStyle = "rgba(0, 255, 255, 0.2)";
+            ctx.beginPath(); ctx.moveTo(400,0); ctx.lineTo(400,500); ctx.stroke();
+            
+            // Raketkalar (Neon)
+            ctx.shadowBlur = 15;
+            ctx.fillStyle = "#0ff"; ctx.shadowColor = "#0ff";
+            ctx.fillRect(p1.x, p1.y, p1.w, p1.h);
+            ctx.fillStyle = "#f0f"; ctx.shadowColor = "#f0f";
+            ctx.fillRect(p2.x, p2.y, p2.w, p2.h);
+            
+            // To'p
+            ctx.fillStyle = "#fff"; ctx.shadowBlur = 10; ctx.shadowColor = "#fff";
+            ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2); ctx.fill();
+        }
+
+        function loop() { update(); draw(); if(gameRunning) requestAnimationFrame(loop); }
+    </script>
+</body>
+</html>
